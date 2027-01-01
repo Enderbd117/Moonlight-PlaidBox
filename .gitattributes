@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.png binary
+*.tgz binary
+*.gz binary
+*.cmd text eol=crlf
+/vendor/** linguist-vendored=true
+/src/companion/vendor/** linguist-vendored=true
+/sdk/** linguist-vendored=true
