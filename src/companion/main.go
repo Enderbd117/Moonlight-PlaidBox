@@ -22,35 +22,39 @@ import (
 )
 
 const endpoint = "127.0.0.1:49542"
-const version = "2.5.2"
+const version = "2.5.3"
 
 type command struct {
-	Op          string `json:"op"`
-	Address     string `json:"address"`
-	App         int    `json:"app"`
-	Width       int    `json:"width"`
-	Height      int    `json:"height"`
-	FPS         int    `json:"fps"`
-	Kbps        int    `json:"kbps"`
-	Resume      bool   `json:"resume"`
-	Compat      bool   `json:"compat"`
-	Planar      bool   `json:"planar"`
-	Codec       string `json:"codec"`
-	KeepAudio   bool   `json:"keepAudio"`
-	Gamepads    int    `json:"gamepads"`
-	SinglePad   bool   `json:"singlePad"`
-	NativeVideo int    `json:"nativeVideo"`
-	NativeAudio bool   `json:"nativeAudio"`
-	NativePad   bool   `json:"nativePad"`
-	PadSwap     bool   `json:"padSwap"`
-	PadDeadzone int    `json:"padDeadzone"`
-	Confirm     int    `json:"confirm"`
-	Catalog     uint32 `json:"catalog"`
-	Images      []int  `json:"images"`
+	Repository  string          `json:"repository"`
+	Token       string          `json:"token"`
+	Sample      json.RawMessage `json:"sample"`
+	Op          string          `json:"op"`
+	Address     string          `json:"address"`
+	App         int             `json:"app"`
+	Width       int             `json:"width"`
+	Height      int             `json:"height"`
+	FPS         int             `json:"fps"`
+	Kbps        int             `json:"kbps"`
+	Resume      bool            `json:"resume"`
+	Compat      bool            `json:"compat"`
+	Planar      bool            `json:"planar"`
+	Codec       string          `json:"codec"`
+	KeepAudio   bool            `json:"keepAudio"`
+	Gamepads    int             `json:"gamepads"`
+	SinglePad   bool            `json:"singlePad"`
+	NativeVideo int             `json:"nativeVideo"`
+	NativeAudio bool            `json:"nativeAudio"`
+	NativePad   bool            `json:"nativePad"`
+	PadSwap     bool            `json:"padSwap"`
+	PadDeadzone int             `json:"padDeadzone"`
+	Confirm     int             `json:"confirm"`
+	Catalog     uint32          `json:"catalog"`
+	Images      []int           `json:"images"`
 }
 
 type event map[string]any
 type server struct {
+	logs      *diagnostics
 	data      storage
 	web, core string
 	visible   func(context.Context) observation
@@ -62,6 +66,7 @@ type server struct {
 	sessions  sync.WaitGroup
 }
 type session struct {
+	recording  atomic.Pointer[capture]
 	ws         *websocket.Conn
 	srv        *server
 	input      chan []byte
@@ -143,6 +148,12 @@ func (s *session) reader(ctx context.Context, cancel context.CancelFunc) {
 		var q command
 		if len(b) > 2048 || json.Unmarshal(b, &q) != nil {
 			return
+		}
+		if q.Op == "log-sample" {
+			if c := s.recording.Load(); c != nil && s.allowed.Load() && !s.revoked.Load() {
+				c.record(q.Sample, time.Now())
+			}
+			continue
 		}
 		if q.Op == "stop" {
 			return
@@ -253,6 +264,15 @@ func (s *session) run(ctx context.Context, q command) (event, error) {
 	}
 	if ctx.Err() != nil || s.revoked.Load() {
 		return nil, context.Canceled
+	}
+	if q.Op == "log-enable" || q.Op == "log-disable" || q.Op == "log-status" {
+		if blocked := srv.viewBlock(ctx); blocked != "" {
+			return event{"type": blocked}, nil
+		}
+		if srv.logs == nil {
+			return event{"type": "log-error", "state": "storage"}, nil
+		}
+		return srv.logs.configure(ctx, q), nil
 	}
 	if q.Op == "hosts" {
 		return s.list(ctx)
@@ -388,7 +408,27 @@ func (s *session) run(ctx context.Context, q command) (event, error) {
 			return event{"type": blocked}, nil
 		}
 		s.singlePad.Store(q.SinglePad)
-		e = s.stream(ctx, appendNative(b, q), q.Compat, q.Planar)
+		enabled := srv.logs != nil && srv.logs.begin()
+		e = s.stream(ctx, appendNative(b, q), q, enabled)
+		if srv.logs != nil {
+			var report *streamLog
+			var started time.Time
+			if c := s.recording.Swap(nil); c != nil {
+				reason := "ended"
+				switch {
+				case s.revoked.Load():
+					reason = "inactive"
+				case ctx.Err() != nil:
+					reason = "client_closed"
+				case e != nil:
+					reason = "interrupted"
+				}
+				r := c.finish(time.Now(), reason)
+				report = &r
+				started = c.start
+			}
+			srv.logs.end(report, started)
+		}
 		return event{"type": "stopped"}, e
 	}
 	lib, e := a.library(ctx, id)
@@ -401,7 +441,8 @@ func (s *session) run(ctx context.Context, q command) (event, error) {
 	out["catalog"] = s.beginCovers(ctx, a, id, lib.Apps)
 	return out, nil
 }
-func (s *session) stream(parent context.Context, start []byte, compat, planar bool) error {
+func (s *session) stream(parent context.Context, start []byte, q command, logging bool) error {
+	compat, planar := q.Compat, q.Planar
 	ctx, cancel := context.WithCancel(parent)
 	mode := "--stream"
 	if compat {
@@ -450,11 +491,14 @@ func (s *session) stream(parent context.Context, start []byte, compat, planar bo
 			e = s.send(websocket.BinaryMessage, frame)
 		case 'Z':
 			return errors.New("本机兼容解码失败。请检查系统解码库和主机输出，或切换 H.264 和自动解码。")
-		case 'T', 'H', 'L', 'N', 'M', 'R', 'D', 'U', 'B':
+		case 'T', 'H', 'L', 'N', 'M', 'R', 'D', 'U', 'B', 'P':
 			if tag == 'T' {
 				lastStage, _ = strconv.Atoi(string(p))
 			}
 			if tag == 'L' {
+				if logging {
+					s.recording.CompareAndSwap(nil, newCapture(q, time.Now()))
+				}
 				s.allowed.Store(true)
 			}
 			e = s.emit(event{"type": "stage", "tag": string(tag), "value": string(p)})
@@ -530,6 +574,9 @@ func (srv *server) handle(w http.ResponseWriter, r *http.Request) {
 	// PlaidBox and QtCar decide whether the app may open. The first
 	// message advertises this session only, never a previous stream.
 	greeting := event{"type": "ready", "version": version, "native": 1}
+	if srv.logs != nil {
+		greeting["diagnostics"] = srv.logs.status()
+	}
 	if srv.locale != nil {
 		if locale := srv.locale(ctx); locale != "" {
 			greeting["locale"] = locale
@@ -587,6 +634,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := &server{data: storage(*data), core: *core, web: *web, visible: vehicle.view, locale: vehicle.locale, window: vehicle.window, stopping: ctx}
+	if *role == "engine" {
+		srv.logs = newDiagnostics(*data)
+		go srv.logs.run(ctx)
+	}
 	if err := srv.serve(*role); err != nil {
 		fmt.Fprintln(os.Stderr, "Moonlight service unavailable:", *role)
 		os.Exit(1)

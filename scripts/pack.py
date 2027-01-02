@@ -17,6 +17,7 @@ def verify(path,public):
             n=name.split('/',1)[1]
             check(n not in files and not n.lower().endswith(('.key','.pem','.pfx','.exe','.log','.squashfs','.img')),'unexpected file '+n)
             check(f.mode==(0o755 if n.startswith('bin/') or n in ('service/run','config') else 0o644),'file mode '+n)
+            check(Path(n).name!='diagnostics.json' and not n.endswith('.json.gz'),'local diagnostics')
             files[n]=tar.extractfile(f).read()
     raw=files.pop('tpkg.manifest.json')
     manifest=json.loads(raw)

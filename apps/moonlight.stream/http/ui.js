@@ -181,6 +181,7 @@ function config(p,tab,caps){
    row(ML.t('浏览电脑与应用'),ML.t('方向键 / 左摇杆'))+row(ML.t('打开 / 返回 / 更多 / 刷新'),'A / B / X / Y')+btn(ML.t('测试手柄'),'pads','secondary','pad');
  }else if(tab==='interface'){
   markup=segment(p,'language',ML.t('界面语言'),[['auto',ML.t('跟随车机')],['zh','简体中文'],['en','English']],ML.t('只改变 Moonlight 的界面。点保存后记住选择。'))+
+   btn(ML.t('性能日志与自动上传'),'log-refresh','secondary','chart')+
    toggle(p,'art',ML.t('显示主机封面'),ML.t('只从已配对的电脑读取封面。'))+toggle(p,'condensed',ML.t('使用紧凑网格'))+
    toggle(p,'hideTitles',ML.t('隐藏封面下的名称'))+toggle(p,'details',ML.t('底部显示画质参数'))+
    `<p class="tip">${ML.t('长按应用封面可以收藏、隐藏或设为直接启动。长按电脑图标可以查看详情或重命名。')}</p>`;

@@ -356,3 +356,39 @@ test('the browser sleeps between vibration scans while evdev owns the pad',()=>{
  p.settings.lowLatency=false;
  p.schedulePads();assert.deepEqual(periods(),[16]);
 });
+
+test('interval timings distinguish unsupported paths from zero wait',()=>{
+ const {player}=harness();
+ player.stage('P','1,30,4000,800,2,1,29,2100,500,6000,29,1400,29,900,5');
+ Object.assign(player,{native:{video:1},context:{state:'running',baseLatency:.01,outputLatency:.012},
+  worklet:{},audioStatus:{queued:2304,direct:true,target:2304,gaps:0}});
+ const t=player.latency();
+ assert.equal(t.queuedUs,48000);
+ assert.equal(t.audioMinusVideoUs,69000);
+ assert.equal(t.finishUs,1400);
+ assert.equal(t.swapUs,900);
+ delete player.context.outputLatency;
+ assert.equal(player.latency().audioMinusVideoUs,undefined);
+ player.stage('P','1,0,0,0,0,0,0,0,0,0,0,0,0,0,0');
+ assert.equal(player.latency().decodeUs,undefined);
+ assert.equal(player.latency().finishUs,undefined);
+ player.stage('P','1,1,2,3,4,5,1,1,1,1,2,3,1,1,1');
+ assert.equal(player.timing,null);
+});
+test('diagnostics are opt-in and contain only numeric performance fields',()=>{
+ const {player}=harness(),messages=[];
+ Object.assign(player,{live:true,send:m=>messages.push(JSON.parse(JSON.stringify(m))),title:'private',
+  network:{rtt:45,gaps:2,address:'secret'},native:{video:2,hwFrames:88},latest:{speed:10,rate:29.9,recv:30},
+  context:{state:'running',baseLatency:.01},worklet:{},audioStatus:{queued:1920,direct:true,gaps:4}});
+ player.sendDiagnostics();
+ assert.equal(messages.length,0);
+ player.logEnabled=true;
+ player.sendDiagnostics();
+ assert.equal(messages[0].op,'log-sample');
+ const s=messages[0].sample;
+ assert.equal(s.queuedUs,40000);assert.equal(s.fps100,2990);assert.equal(s.kbps,10000);
+ assert.equal(s.audioRoute,3);assert.equal(s.rttMs,45);
+ assert.ok(!('address' in s)&&!('title' in s)&&Object.values(s).every(Number.isSafeInteger));
+ player.disposed=true;player.sendDiagnostics();
+ assert.equal(messages.length,1);
+});

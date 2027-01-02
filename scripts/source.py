@@ -20,7 +20,7 @@ def selected():
             raise ValueError('missing source '+str(p))
         if p.suffix.lower() in {'.key','.pem','.pfx','.p12','.exe','.dll','.so','.o','.log','.pyc','.qcow2','.img','.deb','.zip','.tgz','.gz'}:
             raise ValueError('file outside the source set: '+p.name)
-        if p.name.startswith('pc-') and p.suffix=='.json':
+        if p.name=='diagnostics.json' or (p.name.startswith('pc-') and p.suffix=='.json'):
             raise ValueError('client data not allowed')
         entries.append(p)
     return sorted(entries, key=lambda p:p.relative_to(root).as_posix())

@@ -1,6 +1,6 @@
 # Moonlight for PlaidBox
 
-**2.5.2 · PlaidBox 社区版 · INFOZ / Model 3 与 Model Y 横屏**
+**2.5.3 · PlaidBox 测试版 · INFOZ / Model 3 与 Model Y 横屏**
 
 通过 [PlaidBox](https://github.com/jiahao2333/PlaidBox) 在驻车时访问自己的 [Sunshine](https://github.com/LizardByte/Sunshine) 主机。此项目为独立客户端，与 Tesla、PlaidBox 或 Moonlight 官方团队没有隶属关系。
 
@@ -14,6 +14,12 @@
 
 与 [Moonlight-Qt](https://github.com/moonlight-stream/moonlight-qt) 相近的电脑页、应用库和设置页由 HTML、CSS 与 JavaScript 实现。前端在车机自带的 Chromium 中运行。Sunshine 配对、应用查询和会话管理由 Go 伴生服务处理，RTSP、音视频与输入协议复用上游 `moonlight-common-c`。包内不需要 Qt、QML、SDL、额外桌面、浏览器扩展或云端服务器。
 
+## 2.5.3 串流诊断
+
+在驻车串流时打开「性能统计」，查看组帧、解码前排队、待解码帧数、原生解码和绘制等待、GPU 等待与 EGL 交换耗时。浏览器提供输出延迟时还会显示 Web Audio 输出估计。音画差只比较两条本地处理路径，不能推算按键到屏幕的总延迟。Web Audio 和原有播放缓冲策略保持不变。
+
+**日志默认关闭**，查看统计无需开启日志。要保留每秒的性能记录，打开 **设置 → 通用 → 性能日志与自动上传**，按[私有仓库配置](docs/串流诊断.md)单独授权。串流结束后，伴生服务将压缩日志上传到你指定的 GitHub 私有仓库。关闭开关会清除本机令牌和待传文件，GitHub 上已提交的内容会保留。
+
 ## 2.5.2 音频与画面
 
 - **声音**　保留原生 Opus 解码，统一通过 Web Audio 播放。默认低延迟模式下，AudioWorklet 根据欠载情况调整缓冲。旧版保存的原生音频开关不再生效。
@@ -21,7 +27,7 @@
 
 ## 原车 4G 串流建议
 
-根据 **2.5.1** 的驻车实测反馈，车机使用原厂 4G 网络，且通过 Tailscale 与 Sunshine 主机建立 **UDP 点对点直连（direct）** 时，**1920 × 1080、30 FPS、视频目标码率约 10 Mbps** 在画面细节、帧率稳定性和操作响应之间取得了较好的平衡。使用 2.5.2 时，建议先以这组参数试串流，再根据实际链路质量调整。
+根据 **2.5.1** 的驻车实测反馈，车机使用原厂 4G 网络，且通过 Tailscale 与 Sunshine 主机建立 **UDP 点对点直连（direct）** 时，**1920 × 1080、30 FPS、视频目标码率约 10 Mbps** 在画面细节、帧率稳定性和操作响应之间取得了较好的平衡。使用 2.5.3 时，建议先以这组参数试串流，再根据实际链路质量调整。
 
 在 **设置 → 视频** 中分别选择 1080p、30 FPS，将视频码率调至 10 Mbps 并保存。这个组合需要手动设置，「高清」预设为 60 FPS。升级会保留已有的画质设置。
 

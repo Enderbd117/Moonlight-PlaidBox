@@ -140,9 +140,49 @@ static int video_setup(int fmt,int width,int height,int rate,void *ctx,int flags
     if (n>0) packet('H',s,(size_t)n);
     return 0;
 }
+// Keep the receive and enqueue timestamps in the library clock domain.
+// Only integer counters are exchanged with the one-second status loop.
+static pthread_mutex_t timing_lock=PTHREAD_MUTEX_INITIALIZER;
+static struct arrivals {
+    uint64_t assembly, queue;
+    unsigned frames, peak_pending;
+} arrivals;
+static void sample_arrival(PDECODE_UNIT u) {
+    const uint64_t now=LiGetMicroseconds();
+    if (!u->receiveTimeUs || u->enqueueTimeUs<u->receiveTimeUs || now<u->enqueueTimeUs) return;
+    int pending=LiGetPendingVideoFrames();
+    pthread_mutex_lock(&timing_lock);
+    arrivals.frames++;
+    arrivals.assembly+=u->enqueueTimeUs-u->receiveTimeUs;
+    arrivals.queue+=now-u->enqueueTimeUs;
+    if (pending>0 && (unsigned)pending>arrivals.peak_pending) arrivals.peak_pending=(unsigned)pending;
+    pthread_mutex_unlock(&timing_lock);
+}
+static unsigned average_us(uint64_t total,unsigned n) {
+    if (!n) return 0;
+    uint64_t mean=total/n;
+    return mean>UINT32_MAX?UINT32_MAX:(unsigned)mean;
+}
+static void timing_report(void) {
+    pthread_mutex_lock(&timing_lock);
+    struct arrivals a=arrivals;
+    arrivals=(struct arrivals){0};
+    pthread_mutex_unlock(&timing_lock);
+    struct video_times v;
+    video_take_times(&v);
+    char out[220];
+    int n=snprintf(out,sizeof(out),"1,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u",
+        a.frames,average_us(a.assembly,a.frames),average_us(a.queue,a.frames),a.peak_pending,
+        (unsigned)LiGetPendingVideoFrames(),v.frames,average_us(v.decode,v.frames),
+        average_us(v.wait,v.frames),average_us(v.submit,v.frames),
+        v.imports,average_us(v.finish,v.imports),v.swaps,average_us(v.swap,v.swaps),
+        (unsigned)LiGetPendingAudioDuration());
+    if (n>0 && n<(int)sizeof(out)) packet('P',out,(size_t)n);
+}
 static int video_submit(PDECODE_UNIT u) {
     if (!u || u->fullLength<=0 || u->fullLength>MAX_PACKET-5) return DR_NEED_IDR;
     uint64_t arrival=mono_us();
+    sample_arrival(u);
     size_t cap=(size_t)u->fullLength+5;
     uint8_t *p=malloc(cap);if(!p)return DR_NEED_IDR;
     p[0]=u->frameType==FRAME_TYPE_IDR;
@@ -422,7 +462,7 @@ static int stream(void) {
     uint64_t next=LiGetMillis()+900, status_at=0, no_lease_since=mono_us();
     while(!atomic_load(&done)){
         uint64_t now=LiGetMillis();
-        if(now>=next){metrics();next=now+1000;}
+        if(now>=next){metrics();timing_report();next=now+1000;}
         uint64_t tick=mono_us();
         bool awake=has_lease(tick);
         if(awake)no_lease_since=tick;
@@ -473,7 +513,7 @@ static int stream(void) {
 }
 int main(int argc,char **argv){
     if(argc!=2)return 2;
-    if(!strcmp(argv[1],"--version")){puts("moonlight-core 2.5.2 / b9260364");return 0;}
+    if(!strcmp(argv[1],"--version")){puts("moonlight-core 2.5.3 / b9260364");return 0;}
     planar=!strcmp(argv[1],"--check-planar") || !strcmp(argv[1],"--check-planar-hevc");
     if(planar || !strcmp(argv[1],"--check-compat") || !strcmp(argv[1],"--check-hevc")){
         if(!compat_init(NULL,!strcmp(argv[1],"--check-hevc") || !strcmp(argv[1],"--check-planar-hevc"),planar))return 1;

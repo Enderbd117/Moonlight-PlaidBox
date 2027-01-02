@@ -13,6 +13,7 @@ struct view {
     XWindowAttributes attr;
     bool gl, slow_gl, resize_pending, repaint;
     struct geometry dst;
+    unsigned finish_us, swap_us;
     struct layout overlay;
 };
 bool view_start(struct view *v,bool allow_cpu);

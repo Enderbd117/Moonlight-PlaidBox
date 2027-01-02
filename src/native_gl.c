@@ -244,8 +244,16 @@ bool gpu_draw(struct view *v,const AVFrame *f,const AVDRMFrameDescriptor *drm) {
     p_glDrawArrays(GL_TRIANGLE_STRIP,0,4);
     if(v->overlay.count)layer_draw(v);
     // Keep the mapped VA frame alive until the GPU has consumed both planes.
-    if (drm) p_glFinish();
-    success=p_glGetError()==GL_NO_ERROR && p_eglSwapBuffers(display,surface);
+    if (drm) {
+        uint64_t start=mono_us();
+        p_glFinish();
+        v->finish_us=(unsigned)(mono_us()-start);
+    }
+    if (p_glGetError()==GL_NO_ERROR) {
+        uint64_t start=mono_us();
+        success=p_eglSwapBuffers(display,surface);
+        v->swap_us=(unsigned)(mono_us()-start);
+    }
 finish:
     for (int i=0;i<2;i++) if (leases[i]) drop_image(display,leases[i]);
     return success;

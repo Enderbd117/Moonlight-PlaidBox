@@ -2,7 +2,7 @@
 // Shared by the player, touch UI and offline tests. No browser flags or fixture paths.
 (function(scope) {
 'use strict';
-const version='2.5.2';
+const version='2.5.3';
 const locale=scope.MoonLocale||(typeof require==='function'&&require('./i18n.js'));
 const t=locale.t;
 const modes=[
@@ -256,6 +256,18 @@ function nativeOptions(p){
  const pad=!!(p.nativePad&&p.gamepad&&p.padMode==='single'&&p.padSource==='auto');
  return {nativeVideo:video,nativeAudio:false,nativePad:pad,padDeadzone:p.deadzone,padSwap:!!p.swapAB};
 }
+// A one-second window. Optional stages have independent sample counts.
+function timings(raw){
+ if(typeof raw!=='string'||raw.length>220||!/^1(,\d+){14}$/.test(raw))return null;
+ const values=raw.split(',').map(Number);
+ if(values.some(x=>!Number.isSafeInteger(x)||x>4294967295))return null;
+ const [,rx,assemble,queue,peak,pending,shown,decode,wait,submit,imports,finish,swaps,swap,audioPendingMs]=values;
+ if(imports>swaps||swaps>shown)return null;
+ return {pending,peak,audioPendingMs,
+  ...(rx?{assemblyUs:assemble,queueUs:queue}:{}),
+  ...(shown?{decodeUs:decode,renderWaitUs:wait,submitUs:submit}:{}),
+  ...(imports?{finishUs:finish}:{}),...(swaps?{swapUs:swap}:{})};
+}
 function nativeMetrics(raw){
  if(typeof raw!=='string'||raw.length>420||!/^\d+(,\d+){26}$/.test(raw))return null;
  const a=raw.split(',').map(Number);
@@ -295,7 +307,7 @@ function layoutPacket(flags,fit,volume,width,height,boxes){
  for(const r of clips)for(const n of r)a.push(n>>8,n&255);
  return new Uint8Array(a);
 }
-const model=Object.freeze({nativeOptions,nativeMetrics,nativeLabels,nativeReason,layoutPacket,version,locale,t,modes,presets,codecs,profiles,defaults,normalize,rate,summary,address,ipHint,networkAdvice,selectMode,detect,library,profile,coords,pads,PadRouter,launchPadMask,padAction,counters});
+const model=Object.freeze({timings,nativeOptions,nativeMetrics,nativeLabels,nativeReason,layoutPacket,version,locale,t,modes,presets,codecs,profiles,defaults,normalize,rate,summary,address,ipHint,networkAdvice,selectMode,detect,library,profile,coords,pads,PadRouter,launchPadMask,padAction,counters});
 if(typeof module!=='undefined')module.exports=model;
 scope.ML=model;
 })(globalThis);

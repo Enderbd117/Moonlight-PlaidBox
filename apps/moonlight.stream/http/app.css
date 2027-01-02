@@ -197,7 +197,7 @@ aside button[aria-pressed=true] .ico{color:#8ac3ff}
 .compact button{padding:.4rem 1rem}
 .select{position:relative;min-width:14.5rem;flex:none}
 .select .ico{pointer-events:none;position:absolute;right:.9rem;top:50%;transform:translateY(-50%);color:#bbcadf}
-select,#alias,#textInput{background:#292f3a;border:1px solid var(--line-strong);border-radius:.58rem;min-height:2.8rem;padding:.6rem .9rem;width:100%;font-size:.92rem}
+select,#alias,#textInput,.log-panel input{background:#292f3a;border:1px solid var(--line-strong);border-radius:.58rem;min-height:2.8rem;padding:.6rem .9rem;width:100%;font-size:.92rem}
 select{padding-right:2.65rem;appearance:none}
 #alias{font-size:1.1rem}
 .presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;margin:0 0 .55rem}
@@ -292,6 +292,11 @@ dialog.guide{width:33rem}
 .instructions h3{display:flex;align-items:center;gap:.62rem;margin:1.05rem 0 .4rem}
 .instructions h3 span{display:grid;place-items:center;width:1.64rem;height:1.64rem;border-radius:50%;font-size:.85rem;color:var(--light);background:#344966}
 .instructions p:not(.tip){padding-left:2.28rem}
+.log-panel label{display:block;margin-top:.7rem;color:var(--muted)}
+.log-panel input{display:block;margin-top:.3rem;color:white}
+.log-panel .info-row strong{overflow-wrap:anywhere;white-space:normal}
+.log-panel .actions{flex-wrap:wrap}
+.log-panel [role=alert]{color:#ffb98a}
 dialog.edit-sheet{margin:9vh auto auto}
 #alias{margin-top:1rem}
 #notice,#toast{position:fixed;z-index:8;bottom:4.65rem;left:50%;transform:translateX(-50%);font-size:.94rem;line-height:1.5;text-align:center;max-width:80vw;border-radius:2rem;border:1px solid var(--line-strong);background:#31405af5;box-shadow:0 4px 24px #0004;color:white;padding:.74rem 1.25rem;pointer-events:none}

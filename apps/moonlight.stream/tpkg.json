@@ -9,7 +9,7 @@
   "surfaces": [
     "dock"
   ],
-  "version": "2.5.2",
+  "version": "2.5.3",
   "glyph": "ML",
   "color": "linear-gradient(135deg,#284dba,#102158)",
   "permission_level": "L4",
@@ -25,7 +25,7 @@
     "allowed_domains": [],
     "cgroup_memory_mb": 512
   },
-  "changelog": "改用 Web Audio 自适应缓冲，减少网络抖动引起的断音。原生 EGL 画面支持半透明工具栏和触屏按键，闲置时自动收起顶部按钮。根据 2.5.1 实车反馈，原车 4G 经 Tailscale 点对点直连时推荐从 1080p、30 FPS、视频码率约 10 Mbps 起步。",
+  "changelog": "新增视频组帧、解码排队、GPU 与 Web Audio 延迟统计。性能日志默认关闭，可选在串流结束后上传至自己授权的 GitHub 私有仓库。保留 Web Audio 自适应缓冲和驻车限制。",
   "compatibility": {
     "platforms": [
       "infoz"

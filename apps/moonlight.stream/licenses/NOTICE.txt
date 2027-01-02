@@ -1,7 +1,7 @@
-Moonlight MCU 2.5.2 is an independent client for authorized PlaidBox installations.
+Moonlight MCU 2.5.3 is an independent client for authorized PlaidBox installations.
 It is not affiliated with Tesla, Moonlight, Sunshine or PlaidBox.
-Source and build instructions for Moonlight 2.5.2 are available at
-https://github.com/Enderbd117/Moonlight-PlaidBox/tree/v2.5.2
+Source and build instructions for Moonlight 2.5.3 are available at
+https://github.com/Enderbd117/Moonlight-PlaidBox
 
 Moonlight Common C, GPL-3.0
 https://github.com/moonlight-stream/moonlight-common-c/tree/b9260364ceec3cdf41cd617aab11a7a0bdbdbc6c

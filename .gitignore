@@ -22,3 +22,8 @@ pc-*.json
 *.img
 .DS_Store
 ._*
+
+# Local diagnostics and offline queue
+diagnostics.json
+*.json.gz
+.ml-private-*

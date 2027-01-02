@@ -294,10 +294,39 @@ window.MoonPlayer=class {
   const {decodeLabel,outputLabel}=this.displayLabels();
   return ML.t(decodeLabel)+' · '+ML.t(outputLabel);
  }
+ // Compare local pipeline depths only. The audio and video callbacks do
+ // not carry a common capture clock. No display scan-out is measured.
+ latency(){
+  const t=this.timing||{},ctx=this.context,q=this.audioStatus;
+  const us=s=>Number.isFinite(s)&&s>=0?Math.round(s*1e6):undefined;
+  const active=!this.muted&&ctx?.state==='running';
+  const outputUs=active?us(ctx.outputLatency):undefined;
+  const baseUs=active?us(ctx.baseLatency):undefined;
+  const queuedUs=active&&this.worklet&&q?Math.round(q.queued*1e6/48000):undefined;
+  const video=this.native?.video?t.submitUs:null;
+  const delta=queuedUs+baseUs+outputUs+t.audioPendingMs*1000-video;
+  return {...t,outputUs,baseUs,queuedUs,
+   audioMinusVideoUs:Number.isFinite(video)&&Number.isFinite(delta)?delta:undefined};
+ }
+ sendDiagnostics(){
+  if(!this.logEnabled||!this.live||this.disposed)return;
+  const m=this.network||{},n=this.native||{},a=this.muted?null:this.audioStatus;
+  const scaled=(v,scale)=>Number.isFinite(v)?Math.round(v*scale):undefined;
+  const sample={...this.latency(),rttMs:m.rtt>=0?m.rtt:undefined,jitterMs:m.jitter,
+   hostUs:m.host>0?scaled(m.host,1000):undefined,loss:m.gaps,fec:m.recovered,fecFailed:m.failed,
+   packets:m.packets,rx:this.rx,shown:this.frames,skipped:this.skips+(m.omitted||0),
+   fps100:scaled(this.latest?.rate,100),rxFps100:scaled(this.latest?.recv,100),kbps:scaled(this.latest?.speed,1000),
+   videoPath:n.video||0,hwFrames:n.hwFrames,submitP95Us:n.video?n.p95:undefined,
+   webDecodeUs:!n.video?scaled(this.decodeAvg,1000):undefined,uiQueueUs:scaled(this.queueMs,1000),
+   evMeanUs:n.evCount?n.evMean:undefined,evPeakUs:n.evCount?n.evPeak:undefined,padMeanUs:scaled(this.padMean,1000),
+   audioTargetFrames:a?.target,audioGaps:a?.gaps,missingFrames:a?.missing,trimmedFrames:a?.skipped,
+   audioRoute:this.muted?0:!this.worklet?1:a?.direct?3:2};
+  this.send({op:'log-sample',sample});
+ }
  report(){
   if(!this.begin||this.frames<2||this.lastFrame<=this.begin.at)return null;
   const duration=(this.lastFrame-this.begin.at)/1000;
-  return {duration,width:this.screen.width,height:this.screen.height,format:ML.codecs[this.settings.codec],
+  return {duration,latency:this.latency(),width:this.screen.width,height:this.screen.height,format:ML.codecs[this.settings.codec],
    native:this.native,path:this.displayPath(),...this.displayLabels(),target:this.settings.fps,network:this.network,
    padMs:this.padMean,padMax:this.padMax,queueMs:this.queueMs,obsolete:this.obsolete||0,
    rate:(this.frames-this.begin.frames)/duration,recv:(this.rx-this.begin.rx)/duration,frames:this.frames,skips:this.skips+(this.network?.omitted||0),
@@ -323,6 +352,7 @@ window.MoonPlayer=class {
    this.notified=true;this.muted=true;this.silence();this.renderTools();this.toast(ML.t('音频尚未启用，轻触声音按钮重试'));
   }
   this.latest={speed,rate,recv};
+  this.sendDiagnostics();
   this.updateStats();
  }
  updateStats(){
@@ -347,6 +377,7 @@ window.MoonPlayer=class {
    const age=Math.round((state.frames-state.lastGap)/48000);
    outage=ML.t('音频缺口累计 {0} ms · 最近 {1} 秒前',Math.round(state.missing/48),age);
   }
+  const t=this.latency(),ms=x=>Number.isFinite(x)?format(x/1000):'–';
   const compact=this.controls.pad||!document.querySelector('#quickKeys').hidden;
   out.classList.toggle('compact',compact);
   out.textContent=compact?format(rate)+' FPS  ·  '+(m?.rtt>=0?m.rtt+' ms':'–')+'\n'+format(speed)+ML.t(' Mbps  ·  跳帧 ')+(this.skips+(m?.omitted||0)):[
@@ -358,6 +389,10 @@ window.MoonPlayer=class {
    this.queueMs!=null?ML.t('界面排队 ')+format(this.queueMs)+ML.t(' ms  ·  已略过旧帧 ')+(this.obsolete||0):'',
    n?.video?ML.t('主机处理 ')+host+'   '+ML.t('本机提交 {0} ms · P95 {1} ms',format(n.mean/1000),format(n.p95/1000)):
     ML.t('主机处理 ')+host+ML.t('   浏览器处理 ')+(this.decodeAvg==null?'–':format(this.decodeAvg)+' ms'),
+   this.timing?ML.t('组帧 / 排队 {0} / {1} ms · 待解码 {2} 帧（峰值 {3}）',ms(t.assemblyUs),ms(t.queueUs),t.pending,t.peak):'',
+   t.decodeUs!=null?ML.t('解码 / 等待绘制 {0} / {1} ms',ms(t.decodeUs),ms(t.renderWaitUs)):'',
+   t.swapUs!=null?ML.t('GPU 等待 / EGL 交换 {0} / {1} ms',ms(t.finishUs),ms(t.swapUs)):'',
+   t.outputUs!=null?ML.t('音频输出 {0} ms · 本地音频减视频估算 {1} ms',ms(t.outputUs),ms(t.audioMinusVideoUs)):'',
    n?.reason?ML.nativeReason(n):'',
    n?.devices?(n.pad&&n.evCount?ML.t('手柄 evdev · 平均 {0} ms · 峰值 {1} ms',(n.evMean/1000).toFixed(2),(n.evPeak/1000).toFixed(2)):ML.t('手柄 evdev · 等待输入')):'',
    !n?.devices&&this.nativeRequest?.nativePad?ML.t('手柄 · 浏览器'):'',
@@ -519,6 +554,7 @@ window.MoonPlayer=class {
   if(tag==='L')this.beginNative();
   if(tag==='B'){this.nativeStage(value);return}
   if(tag==='U'){this.sampleInput(value);return}
+  if(tag==='P'){this.timing=ML.timings(value);return}
   if(tag==='M'){
    const next=ML.counters(value),prev=this.network;
    if(!next)return;

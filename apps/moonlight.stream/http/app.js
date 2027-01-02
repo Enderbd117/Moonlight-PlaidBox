@@ -43,6 +43,7 @@ let ws,nativeAvailable=false,ready=false,bootTimer,reconnectTimer,active,busyCou
 let page='boot',returnPage='hosts',hosts=[],seen=[],catalog=0,lib=null,profile=null,selected=null,entry='',target='',directId=0;
 let filter='all',query='',shown=40,discoveryNote='',scanning=false,pendingApp=null;
 let imageObserver=null,queueTimer,queued=new Set(),requested=new Set();
+let logInfo={repository:'',state:'off',pending:0};
 let recovery=0,afterWake=false,lastReport=null;
 const urls=new Map();
 
@@ -475,12 +476,19 @@ function sessionReport(){
  const r=lastReport,n=r?.native;
  if(!r)return;
  const f=x=>Number.isFinite(x)?x.toFixed(1):'–';
+ const t=r.latency||{},ms=x=>f(x/1000);
  dialog(ML.t('上次串流统计'),`<div class="pair-pc">${icon('chart')}<div><h3>${r.width} × ${r.height} · ${safe(r.format)}</h3>
    <p>${safe(ML.t(r.decodeLabel)+' · '+ML.t(r.outputLabel))} · ${safe(ML.t('目标 {0} FPS · {1} 秒',r.target,f(r.duration)))}</p></div></div>`+
   '<div class="report-grid">'+
    row(ML.t('平均接收'),f(r.recv)+' FPS')+row(ML.t('平均绘制'),f(r.rate)+' FPS')+
    row(ML.t('平均视频码率'),f(r.mbps)+' Mbps')+(n?.video?row(ML.t('原生提交均值'),f(n.mean/1000)+' ms'):row(ML.t('浏览器处理'),f(r.processing)+' ms'))+'</div>'+
   (n?.video?row(ML.t('本机提交 P95'),f(n.p95/1000)+' ms')+row(ML.t('VA-API 硬解帧数'),n.hwFrames):'')+
+  (t.pending!=null?row(ML.t('组帧 / 解码前排队'),ms(t.assemblyUs)+' / '+ms(t.queueUs)+' ms')+row(ML.t('待解码帧 / 区间峰值'),t.pending+' / '+t.peak):'')+
+  (t.decodeUs!=null?row(ML.t('解码 / 等待绘制'),ms(t.decodeUs)+' / '+ms(t.renderWaitUs)+' ms'):'')+
+  (t.swapUs!=null?row(ML.t('GPU 等待 / EGL 交换'),ms(t.finishUs)+' / '+ms(t.swapUs)+' ms'):'')+
+  (t.outputUs!=null?row(ML.t('Web Audio 输出延迟'),ms(t.outputUs)+' ms'):'')+
+  (t.audioMinusVideoUs!=null?row(ML.t('本地音频减视频估算'),ms(t.audioMinusVideoUs)+' ms'):'')+
+  (t.pending!=null?'<p class="tip">'+ML.t('分段耗时取最近采样区间。音画差只比较本地缓冲与处理耗时，正值表示音频侧较长。横线表示无数据。')+'</p>':'')+
   (n?.reason?row(ML.t('视频路径说明'),ML.nativeReason(n)):'')+
   (n?.evCount?row(ML.t('手柄 evdev 均值 / 峰值'),(n.evMean/1000).toFixed(2)+' / '+(n.evPeak/1000).toFixed(2)+' ms'):'')+
   (r.network?.rtt>=0?row(ML.t('最近网络往返'),r.network.rtt+' ms ± '+r.network.jitter+' ms'):'')+
@@ -566,6 +574,7 @@ function launch(a,accept=false){
    const pref=ML.nativeOptions(opt);
    Object.assign(q,pref);player.nativeRequest=pref;
   }
+  player.logEnabled=!!logInfo.repository;
   player.prepare();
   if(opt.compat&&player.planar)q.planar=true;
  }catch(e){
@@ -599,6 +608,7 @@ function consume(m){
   if(m.version!==ML.version){interrupt(ML.t('服务版本与页面不一致，请重新打开应用。'));return}
   clearTimeout(bootTimer);
   nativeAvailable=m.native===1;
+  logInfo=m.diagnostics||{repository:'',state:'off',pending:0};
   ML.locale.vehicle(m.locale);
   localize(prefs.language);summary();
   ready=true;busyCount=0;recovery=0;paintSize();readSize();
@@ -613,6 +623,8 @@ function consume(m){
  if(!done)return;
  clearTimeout(bootTimer);active=null;hide();
  switch(m.type){
+ case 'log-status':logInfo=m;logDialog();break;
+ case 'log-error':logDialog(m.state);break;
  case 'hosts':
   hosts=m.hosts;catalog=m.catalog;target='';selected=null;lib=null;profile=null;
   if(done.op==='forget'){
@@ -748,6 +760,35 @@ function dismiss(){
  if(active){if(active.op!=='play')reconnect(lib?.address||'');else hide();return}
  hide();
 }
+function logDialog(error=''){
+ const enabled=!!logInfo.repository;
+ const labels={
+  off:ML.t('未开启'),ready:ML.t('等待下次串流'),pending:ML.t('等待上传'),sending:ML.t('正在上传'),
+  sent:ML.t('上传成功'),retry:ML.t('网络或服务暂不可用，请稍后重试'),
+  denied:ML.t('请核对仓库、令牌有效期和内容读写权限'),
+  private:ML.t('仓库非私有、已归档或身份有变，已阻止上传'),
+  invalid:ML.t('请填写所有者/仓库名和细粒度令牌'),
+  storage:ML.t('本机无法读写日志，请检查存储空间和权限')
+ };
+ const title=ML.t('性能日志与自动上传');
+ dialog(title,
+  '<div class="setting"><strong>'+ML.t('串流结束后自动上传')+'</strong>'+
+  '<button class="switch" role="switch" aria-label="'+ML.t('串流结束后自动上传')+'" aria-checked="'+enabled+'" data-action="log-toggle"><i></i></button></div>'+
+  (enabled?row(ML.t('私有仓库'),logInfo.repository)+row(ML.t('本机待传'),String(logInfo.pending)):'')+
+  row(ML.t('上传状态'),labels[logInfo.state]||'–')+
+  (error?'<p role="alert">'+safe(labels[error]||labels.retry)+'</p>':'')+
+  '<p>'+ML.t('每秒采样网络、音画与手柄耗时。只记录性能数值、串流参数、时间和结束状态，不含地址、按键内容或音视频。')+'</p>'+
+  '<p>'+ML.t('结束后上传至你授权的 GitHub 私有仓库。断网时最多保留 8 份，重试期 72 小时。此开关单独保存。')+'</p>'+
+  '<div class="actions">'+(enabled?btn(ML.t('更新授权'),'log-bind')+btn(ML.t('刷新'),'log-refresh'):'')+
+  btn(ML.t('完成'),'close','primary')+'</div>','log-panel');
+}
+function logSetup(){
+ dialog(ML.t('授权私有仓库'),
+  '<p>'+ML.t('仅在受信任的车机操作。请使用只授权目标仓库、Contents 读写的 GitHub 细粒度令牌。令牌保存在车机应用私有目录，关闭开关即移除。')+'</p>'+
+  '<label>'+ML.t('所有者/仓库名')+'<input id="log-repo" maxlength="140" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="owner/repo" value="'+safe(logInfo.repository)+'" '+(logInfo.repository?'readonly':'')+'></label>'+
+  '<label>'+ML.t('细粒度令牌')+'<input id="log-token" maxlength="251" autocomplete="new-password" type="password" spellcheck="false" autocapitalize="off"></label>'+
+  '<div class="actions">'+btn(ML.t('取消'),'close')+btn(ML.t('核对仓库并开启'),'log-accept','primary')+'</div>','log-panel edit-sheet');
+}
 function dispatch(action,ref){
  if(!action)return;
  if(action==='close'){dismiss();return}
@@ -765,6 +806,24 @@ function dispatch(action,ref){
  if(!ready||active||player)return;
  const a=appById(ref);
  switch(action){
+ case 'log-refresh':request({op:'log-status'},true);break;
+ case 'log-bind':logSetup();break;
+ case 'log-toggle':
+  if(!logInfo.repository){logSetup();break}
+  dialog(ML.t('关闭性能日志？'),'<p>'+ML.t('立即停止记录和重试，删除车机上的令牌与待传日志。已上传的文件保留在 GitHub。')+'</p>'+
+   '<div class="actions">'+btn(ML.t('取消'),'close')+btn(ML.t('关闭并清理'),'log-off','primary')+'</div>');
+  break;
+ case 'log-off':request({op:'log-disable'});break;
+ case 'log-accept':{
+  const field=$('#log-token'),repo=$('#log-repo');
+  if(!field||!repo)break;
+  const q={op:'log-enable',repository:repo.value.trim(),token:field.value.trim()};
+  field.value='';
+  request(q);
+  // JSON serialization is synchronous. Keep only the operation in UI state.
+  delete q.token;
+  break;
+ }
  case 'home':home();break;
  case 'refresh':
   if(page==='library')request({op:'open',address:lib.address});else home();
@@ -815,7 +874,7 @@ function dispatch(action,ref){
   if(write(prefsKey,prefs))notice(ML.t('已保存，下次串流生效'));
   back();break;
  case 'defaults':
-  dialog(ML.t('恢复默认设置？'),`<p>${ML.t('所有设置将恢复为默认值。电脑配对和应用收藏会保留，点保存后生效。')}</p><div class="actions">`+btn(ML.t('取消'),'close')+btn(ML.t('恢复默认值'),'reset','primary')+'</div>');break;
+  dialog(ML.t('恢复默认设置？'),`<p>${ML.t('播放和界面设置将恢复默认值。电脑配对、应用收藏与日志授权保持不变。点保存后生效。')}</p><div class="actions">`+btn(ML.t('取消'),'close')+btn(ML.t('恢复默认值'),'reset','primary')+'</div>');break;
  case 'reset':
   draft={...ML.defaults};hide();renderSettings(true);updateCaps(draft);break;
  }

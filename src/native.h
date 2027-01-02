@@ -60,6 +60,12 @@ struct video_stats {
     unsigned path, reason, hardware, software_gl;
     unsigned received, shown, skipped, bytes, last_us, decode_us, mean_us, p95_us;
 };
+// Per-interval totals from new frames only. A missing sample is not zero latency.
+struct video_times {
+    uint64_t decode, wait, finish, swap, submit;
+    unsigned frames, imports, swaps;
+};
+void video_take_times(struct video_times *out);
 bool video_start(bool hevc, bool software_ok, unsigned w, unsigned h);
 bool video_packet(const uint8_t *p, size_t len, bool idr, uint64_t arrival);
 void video_layout(const struct layout *ui);

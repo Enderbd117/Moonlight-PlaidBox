@@ -45,6 +45,13 @@ static struct layout layout;
 static struct picture { AVFrame *ref; uint64_t arrival, decoded; } next;
 static unsigned window[120], shown, decode_us, last_us;
 static uint64_t total;
+static struct video_times times;
+void video_take_times(struct video_times *out) {
+    pthread_mutex_lock(&lock);
+    *out=times;
+    times=(struct video_times){0};
+    pthread_mutex_unlock(&lock);
+}
 static bool resolve(void) {
     void *lib=dlopen("libavutil.so.58",RTLD_NOW|RTLD_LOCAL);
     FRAME(LOAD)
@@ -190,6 +197,7 @@ static void *draw_latest(void *unused) {
         struct picture item=next;
         next.ref=NULL;
         pthread_mutex_unlock(&lock);
+        uint64_t picked=mono_us();
         bool valid=ui.at && (ui.flags&UI_VISIBLE) && !(ui.flags&UI_HIDE) &&
                    mono_us()<ui.at+1000*LEASE_MS && atomic_load(&active) && !atomic_load(&finishing);
         if (!valid && presented) p_av_frame_free(&presented);
@@ -204,6 +212,7 @@ static void *draw_latest(void *unused) {
             p_av_frame_free(&item.ref);
             atomic_fetch_add(&skipped,1);continue;
         }
+        view.finish_us=view.swap_us=0;
         unsigned mode=display(&view,repeat?presented:item.ref,temp,&allow_map);
         uint64_t end=mono_us();
         if (!mode) {
@@ -223,6 +232,12 @@ static void *draw_latest(void *unused) {
         pthread_mutex_lock(&lock);
         last_us=(unsigned)(end-item.arrival);
         decode_us=(unsigned)(item.decoded-item.arrival);
+        times.frames++;
+        times.submit+=last_us;
+        times.decode+=decode_us;
+        times.wait+=picked-item.decoded;
+        if (mode==PATH_DMABUF) { times.imports++;times.finish+=view.finish_us; }
+        if (mode>=PATH_DMABUF && mode<=PATH_EGL_CPU) { times.swaps++;times.swap+=view.swap_us; }
         window[shown%120]=last_us;
         total+=last_us;shown++;
         pthread_mutex_unlock(&lock);
