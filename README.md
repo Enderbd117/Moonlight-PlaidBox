@@ -111,6 +111,7 @@
 
 ## 开发者入口
 
+- [Moonlight CI](https://github.com/Enderbd117/Moonlight-PlaidBox/actions/workflows/ci.yml) 自动测试、编译并验证开发包。手动构建和下载方法见[持续集成](docs/开发指南.md#持续集成)。测试包使用一次性签名，不能直接覆盖社区版。
 - [开发指南](docs/开发指南.md) 说明构建、打包、运行边界和调试。
 - [依赖版本](docs/依赖版本.md) 记录第三方源码、编译环境及外部 ABI。
 - [验收清单](docs/验收清单.md) 区分单元测试、台架验证和实车必测项。

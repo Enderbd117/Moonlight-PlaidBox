@@ -1,0 +1,79 @@
+name: Moonlight CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moonlight-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Linux x86-64 · tests, ABI and test package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: 'off'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache: false
+
+      - name: Prepare Zig and Chrome
+        shell: bash
+        run: |
+          python -m pip install -r scripts/requirements-build.txt ziglang==0.14.1
+          zig=$(python -c 'from pathlib import Path; import ziglang; print(Path(ziglang.__file__).with_name("zig"))')
+          chrome=$(command -v google-chrome)
+          "$zig" version
+          "$chrome" --version
+          echo "ZIG=$zig" >> "$GITHUB_ENV"
+          echo "ML_TEST_CHROMIUM=$chrome" >> "$GITHUB_ENV"
+
+      - name: Verify dependencies, test Go and JavaScript, build and audit ELF
+        run: python -B -X utf8 scripts/build.py --fetch --test --audit
+
+      - name: Test native audio, input and display
+        run: python -B scripts/check_native.py --run
+
+      - name: Sign and verify a disposable development package
+        shell: bash
+        run: |
+          keys=$(mktemp -d "$RUNNER_TEMP/moonlight.XXXXXXXX")
+          trap 'unlink "$keys/moonlight-dev.key" 2>/dev/null || true; unlink "$keys/moonlight-dev.pub" 2>/dev/null || true; rmdir "$keys"' EXIT
+          python sdk/tesla_app_sdk.py keygen --out-dir "$keys" --name moonlight-dev
+          python scripts/pack.py --key "$keys/moonlight-dev.key" --pub "$keys/moonlight-dev.pub" --out dist
+          python scripts/source.py dist
+          cd dist
+          sha256sum *.tpkg.tar.gz *-source.zip moonlight-dev.pub package-verification.json > SHA256SUMS
+
+      - name: Upload test build and matching source
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Moonlight-test-${{ github.sha }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            dist/*.tpkg.tar.gz
+            dist/*-source.zip
+            dist/moonlight-dev.pub
+            dist/package-verification.json
+            dist/SHA256SUMS
